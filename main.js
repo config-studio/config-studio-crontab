@@ -433,6 +433,10 @@ var ConfigStudioCustomPlugin = (() => {
     let weekdayVal = "1-5";
     let macroVal = "@reboot";
     let commandInput = "/usr/bin/curl -fsS https://example.com/health";
+    const controllers = [];
+    const cleanup = () => {
+      while (controllers.length > 0) controllers.pop()?.destroy?.();
+    };
     const buildExpr = () => {
       switch (builderMode) {
         case "every_n_min":
@@ -450,6 +454,7 @@ var ConfigStudioCustomPlugin = (() => {
       }
     };
     const paint = () => {
+      cleanup();
       const file = cs?.getActiveFile?.();
       const content = cs?.getEditor?.()?.getValue?.() ?? cs?.getActiveContent?.() ?? "";
       const isSys = isSystemCrontabPath(file?.path || file?.name);
@@ -459,174 +464,234 @@ var ConfigStudioCustomPlugin = (() => {
       const nextRunsPreview = getNextCronRuns(expr, 5);
       container.innerHTML = "";
       const root = document.createElement("div");
-      root.className = "cs-cron-panel flex flex-col h-full w-full text-xs select-none overflow-y-auto";
+      root.className = "cs-cron-panel flex flex-col h-full w-full text-xs select-none";
       root.innerHTML = `
-      <div class="p-3 border-b border-base-border bg-base-default space-y-2">
+      <div class="p-3 border-b border-base-border bg-base space-y-2 shrink-0">
         <div class="flex flex-wrap items-center gap-1.5">
-          <select id="cr-target" class="flex-1 min-w-[140px] px-2 py-1 rounded bg-base-surface border border-base-border text-base-primary">
-            ${targets.map((t, i) => `<option value="${i}" ${t === selectedTarget ? "selected" : ""}>${escapeHtml(t.label)}</option>`).join("")}
-          </select>
+          <div id="cr-target-host" class="flex-1 min-w-0"></div>
           <button id="cr-load-user" class="px-2.5 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer">crontab -l</button>
           <button id="cr-load-etc" class="px-2.5 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer">/etc/crontab</button>
           <button id="cr-lint-btn" class="px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 cursor-pointer">\u2713 \u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C</button>
         </div>
       </div>
 
-      <div class="p-3.5 space-y-4 flex-1 overflow-y-auto">
-        <!-- \u041F\u0440\u043E\u0441\u0442\u043E\u0439 \u0447\u0435\u043B\u043E\u0432\u0435\u043A\u043E\u0447\u0438\u0442\u0430\u0435\u043C\u044B\u0439 \u043A\u043E\u043D\u0441\u0442\u0440\u0443\u043A\u0442\u043E\u0440 \u0438\u043D\u0442\u0435\u0440\u0432\u0430\u043B\u043E\u0432 -->
-        <div class="cs-cron-card p-3.5 rounded-xl space-y-3">
-          <div class="font-bold text-base-primary">\u{1F6E0}\uFE0F \u041F\u0440\u043E\u0441\u0442\u043E\u0439 \u043A\u043E\u043D\u0441\u0442\u0440\u0443\u043A\u0442\u043E\u0440 \u0440\u0430\u0441\u043F\u0438\u0441\u0430\u043D\u0438\u044F (\u0431\u0435\u0437 \u0446\u0438\u0444\u0440)</div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div>
-              <label class="block text-[11px] text-base-muted mb-1">\u041A\u0430\u043A \u0447\u0430\u0441\u0442\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0430\u0442\u044C?</label>
-              <select id="cr-mode" class="w-full px-2.5 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                <option value="every_n_min" ${builderMode === "every_n_min" ? "selected" : ""}>\u041A\u0430\u0436\u0434\u044B\u0435 N \u043C\u0438\u043D\u0443\u0442</option>
-                <option value="hourly" ${builderMode === "hourly" ? "selected" : ""}>\u041A\u0430\u0436\u0434\u044B\u0439 \u0447\u0430\u0441</option>
-                <option value="daily" ${builderMode === "daily" ? "selected" : ""}>\u041A\u0430\u0436\u0434\u044B\u0439 \u0434\u0435\u043D\u044C</option>
-                <option value="weekly" ${builderMode === "weekly" ? "selected" : ""}>\u041F\u043E \u0434\u043D\u044F\u043C \u043D\u0435\u0434\u0435\u043B\u0438</option>
-                <option value="monthly" ${builderMode === "monthly" ? "selected" : ""}>\u0420\u0430\u0437 \u0432 \u043C\u0435\u0441\u044F\u0446</option>
-                <option value="macro" ${builderMode === "macro" ? "selected" : ""}>\u0421\u043F\u0435\u0446\u0438\u0430\u043B\u044C\u043D\u043E\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u0435 (@reboot \u0438 \u0434\u0440.)</option>
-              </select>
-            </div>
-
-            ${builderMode === "every_n_min" ? `
-              <div>
-                <label class="block text-[11px] text-base-muted mb-1">\u0418\u043D\u0442\u0435\u0440\u0432\u0430\u043B</label>
-                <select id="cr-every-min" class="w-full px-2.5 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                  ${[1, 2, 5, 10, 15, 20, 30].map((n) => `<option value="${n}" ${everyMin === n ? "selected" : ""}>\u041A\u0430\u0436\u0434\u044B\u0435 ${n} \u043C\u0438\u043D</option>`).join("")}
-                </select>
-              </div>
-            ` : builderMode === "macro" ? `
-              <div>
-                <label class="block text-[11px] text-base-muted mb-1">\u0421\u043E\u0431\u044B\u0442\u0438\u0435</label>
-                <select id="cr-macro" class="w-full px-2.5 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                  ${Object.entries(CRON_MACROS).map(([k, v]) => `<option value="${k}" ${macroVal === k ? "selected" : ""}>${k} \u2014 ${escapeHtml(v.label)}</option>`).join("")}
-                </select>
-              </div>
-            ` : `
-              <div class="grid grid-cols-2 gap-1.5">
-                ${builderMode !== "hourly" ? `
-                  <div>
-                    <label class="block text-[11px] text-base-muted mb-1">\u0427\u0430\u0441</label>
-                    <select id="cr-hour" class="w-full px-2 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                      ${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${hourVal === h ? "selected" : ""}>${String(h).padStart(2, "0")}:xx</option>`).join("")}
-                    </select>
-                  </div>
-                ` : ""}
-                <div>
-                  <label class="block text-[11px] text-base-muted mb-1">\u041C\u0438\u043D\u0443\u0442\u0430</label>
-                  <select id="cr-min" class="w-full px-2 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                    ${[0, 5, 10, 15, 20, 30, 45].map((m) => `<option value="${m}" ${minuteVal === m ? "selected" : ""}>:${String(m).padStart(2, "0")}</option>`).join("")}
-                  </select>
-                </div>
-              </div>
-            `}
-          </div>
-
-          ${builderMode === "weekly" ? `
-            <div>
-              <label class="block text-[11px] text-base-muted mb-1">\u0414\u043D\u0438 \u043D\u0435\u0434\u0435\u043B\u0438</label>
-              <select id="cr-dow" class="w-full px-2.5 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                <option value="1-5" ${weekdayVal === "1-5" ? "selected" : ""}>\u041F\u043E \u0431\u0443\u0434\u043D\u044F\u043C (\u041F\u043E\u043D\u0435\u0434\u0435\u043B\u044C\u043D\u0438\u043A \u2014 \u041F\u044F\u0442\u043D\u0438\u0446\u0430)</option>
-                <option value="0,6" ${weekdayVal === "0,6" ? "selected" : ""}>\u041F\u043E \u0432\u044B\u0445\u043E\u0434\u043D\u044B\u043C (\u0421\u0443\u0431\u0431\u043E\u0442\u0430 \u0438 \u0412\u043E\u0441\u043A\u0440\u0435\u0441\u0435\u043D\u044C\u0435)</option>
-                <option value="1" ${weekdayVal === "1" ? "selected" : ""}>\u041A\u0430\u0436\u0434\u044B\u0439 \u041F\u043E\u043D\u0435\u0434\u0435\u043B\u044C\u043D\u0438\u043A</option>
-                <option value="5" ${weekdayVal === "5" ? "selected" : ""}>\u041A\u0430\u0436\u0434\u0443\u044E \u041F\u044F\u0442\u043D\u0438\u0446\u0443</option>
-                <option value="0" ${weekdayVal === "0" ? "selected" : ""}>\u041A\u0430\u0436\u0434\u043E\u0435 \u0412\u043E\u0441\u043A\u0440\u0435\u0441\u0435\u043D\u044C\u0435</option>
-              </select>
-            </div>
-          ` : builderMode === "monthly" ? `
-            <div>
-              <label class="block text-[11px] text-base-muted mb-1">\u0427\u0438\u0441\u043B\u043E \u043C\u0435\u0441\u044F\u0446\u0430</label>
-              <select id="cr-dom" class="w-full px-2.5 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                ${[1, 5, 10, 15, 20, 25, 28].map((d) => `<option value="${d}" ${domVal === d ? "selected" : ""}>${d}-\u0433\u043E \u0447\u0438\u0441\u043B\u0430</option>`).join("")}
-              </select>
-            </div>
-          ` : ""}
-
-          <div>
-            <label class="block text-[11px] text-base-muted mb-1">\u041A\u043E\u043C\u0430\u043D\u0434\u0430 (\u043F\u043E\u043B\u043D\u044B\u0439 \u043F\u0443\u0442\u044C \u043A \u0431\u0438\u043D\u0430\u0440\u043D\u0438\u043A\u0443)</label>
-            <input id="cr-cmd" type="text" value="${escapeHtml(commandInput)}" class="w-full px-2.5 py-1.5 rounded-lg bg-base-default border border-base-border font-mono text-[11px] text-base-primary outline-none" />
-          </div>
-
-          <div class="p-2.5 rounded-lg bg-black/30 border border-base-border space-y-1">
-            <div class="flex items-center justify-between">
-              <span class="font-semibold text-emerald-300">\u{1F4AC} ${escapeHtml(humanPreview)}</span>
-              <code class="font-mono text-accent">${escapeHtml(expr)}</code>
-            </div>
-            <div class="text-[10px] text-base-muted">
-              \u0411\u043B\u0438\u0436\u0430\u0439\u0448\u0438\u0435 \u0437\u0430\u043F\u0443\u0441\u043A\u0438: ${escapeHtml(nextRunsPreview.slice(0, 3).join(" \u2022 "))}
-            </div>
-          </div>
-
-          <div class="flex justify-end">
-            <button id="cr-insert-btn" class="px-3.5 py-1.5 rounded-lg bg-accent text-slate-950 font-bold cursor-pointer">+ \u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443 \u0432 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440</button>
-          </div>
-        </div>
-
-        <!-- \u0421\u043F\u0438\u0441\u043E\u043A \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u043D\u043D\u044B\u0445 \u0437\u0430\u0434\u0430\u0447 \u0442\u0435\u043A\u0443\u0449\u0435\u0433\u043E crontab -->
-        <div class="space-y-2">
-          <div class="font-bold text-base-primary">\u{1F4CB} \u0417\u0430\u0434\u0430\u0447\u0438 \u0432 \u043E\u0442\u043A\u0440\u044B\u0442\u043E\u043C \u0444\u0430\u0439\u043B\u0435 (${jobs.length})</div>
-          ${jobs.length === 0 ? `<div class="p-3 rounded-xl border border-base-border bg-base-default text-base-muted text-center">\u0417\u0430\u0434\u0430\u0447 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442 \u0438\u043B\u0438 \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0444\u0430\u0439\u043B crontab</div>` : jobs.map((j, idx) => `
-            <div class="cs-cron-card p-3 rounded-xl space-y-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="font-semibold text-emerald-300">\u{1F4AC} ${escapeHtml(j.human)}</span>
-                <button data-run-idx="${idx}" class="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold shrink-0 cursor-pointer">\u25B6 \u0422\u0435\u0441\u0442</button>
-              </div>
-              <div class="font-mono text-[11px] text-base-primary break-all"><span class="text-accent">${escapeHtml(j.schedule)}</span> ${j.user ? `<span class="text-amber-300">${escapeHtml(j.user)}</span> ` : ""}${escapeHtml(j.command)}</div>
-              ${j.nextRuns.length > 0 ? `<div class="text-[10px] text-base-muted">\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0435 5 \u0437\u0430\u043F\u0443\u0441\u043A\u043E\u0432: ${escapeHtml(j.nextRuns.join(" | "))}</div>` : ""}
-            </div>
-          `).join("")}
-        </div>
-
-        ${testOutput ? `
-          <div>
-            <div class="text-[11px] font-semibold text-base-muted mb-1">\u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0442\u0435\u0441\u0442\u043E\u0432\u043E\u0433\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0430</div>
-            <pre class="p-2.5 rounded-xl bg-black/50 border border-base-border font-mono text-[11px] max-h-40 overflow-auto whitespace-pre-wrap">${escapeHtml(testOutput)}</pre>
-          </div>
-        ` : ""}
-      </div>
+      <div id="cr-body-scroll-host" class="flex-1 min-h-0"></div>
     `;
       container.appendChild(root);
-      root.querySelector("#cr-target")?.addEventListener("change", (e) => {
-        selectedTarget = targets[Number(e.target.value)] || targets[0];
+      controllers.push(
+        cs.ui.renderDropdown(root.querySelector("#cr-target-host"), {
+          size: "sm",
+          value: String(Math.max(0, targets.indexOf(selectedTarget))),
+          options: targets.map((t, i) => ({
+            value: String(i),
+            label: t.label,
+            badge: t.mode.toUpperCase(),
+            badgeColor: t.mode === "local" ? "blue" : t.mode === "ssh" ? "purple" : "green"
+          })),
+          onChange: (val) => {
+            selectedTarget = targets[Number(val)] || targets[0];
+          }
+        })
+      );
+      const bodyScroll = cs.ui.renderScrollArea(root.querySelector("#cr-body-scroll-host"), {
+        orientation: "vertical",
+        className: "h-full p-3.5"
       });
+      controllers.push(bodyScroll);
+      const body = bodyScroll.contentEl;
+      body.className = "space-y-4";
+      body.innerHTML = `
+      <!-- \u041F\u0440\u043E\u0441\u0442\u043E\u0439 \u0447\u0435\u043B\u043E\u0432\u0435\u043A\u043E\u0447\u0438\u0442\u0430\u0435\u043C\u044B\u0439 \u043A\u043E\u043D\u0441\u0442\u0440\u0443\u043A\u0442\u043E\u0440 \u0438\u043D\u0442\u0435\u0440\u0432\u0430\u043B\u043E\u0432 -->
+      <div class="cs-cron-card p-3.5 rounded-xl space-y-3">
+        <div class="font-bold text-[var(--text-primary)]">\u{1F6E0}\uFE0F \u041F\u0440\u043E\u0441\u0442\u043E\u0439 \u043A\u043E\u043D\u0441\u0442\u0440\u0443\u043A\u0442\u043E\u0440 \u0440\u0430\u0441\u043F\u0438\u0441\u0430\u043D\u0438\u044F (\u0431\u0435\u0437 \u0446\u0438\u0444\u0440)</div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[11px] text-[var(--text-muted)] mb-1">\u041A\u0430\u043A \u0447\u0430\u0441\u0442\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0430\u0442\u044C?</label>
+            <div id="cr-mode-host"></div>
+          </div>
+
+          ${builderMode === "every_n_min" ? `
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">\u0418\u043D\u0442\u0435\u0440\u0432\u0430\u043B</label>
+              <div id="cr-every-min-host"></div>
+            </div>
+          ` : builderMode === "macro" ? `
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">\u0421\u043E\u0431\u044B\u0442\u0438\u0435</label>
+              <div id="cr-macro-host"></div>
+            </div>
+          ` : `
+            <div class="grid grid-cols-2 gap-1.5">
+              ${builderMode !== "hourly" ? `
+                <div>
+                  <label class="block text-[11px] text-[var(--text-muted)] mb-1">\u0427\u0430\u0441</label>
+                  <div id="cr-hour-host"></div>
+                </div>
+              ` : ""}
+              <div>
+                <label class="block text-[11px] text-[var(--text-muted)] mb-1">\u041C\u0438\u043D\u0443\u0442\u0430</label>
+                <div id="cr-min-host"></div>
+              </div>
+            </div>
+          `}
+        </div>
+
+        ${builderMode === "weekly" ? `
+          <div>
+            <label class="block text-[11px] text-[var(--text-muted)] mb-1">\u0414\u043D\u0438 \u043D\u0435\u0434\u0435\u043B\u0438</label>
+            <div id="cr-dow-host"></div>
+          </div>
+        ` : builderMode === "monthly" ? `
+          <div>
+            <label class="block text-[11px] text-[var(--text-muted)] mb-1">\u0427\u0438\u0441\u043B\u043E \u043C\u0435\u0441\u044F\u0446\u0430</label>
+            <div id="cr-dom-host"></div>
+          </div>
+        ` : ""}
+
+        <div>
+          <label class="block text-[11px] text-[var(--text-muted)] mb-1">\u041A\u043E\u043C\u0430\u043D\u0434\u0430 (\u043F\u043E\u043B\u043D\u044B\u0439 \u043F\u0443\u0442\u044C \u043A \u0431\u0438\u043D\u0430\u0440\u043D\u0438\u043A\u0443)</label>
+          <input id="cr-cmd" type="text" value="${escapeHtml(commandInput)}" class="w-full px-2.5 py-1.5 rounded-lg bg-base border border-base-border font-mono text-[11px] text-[var(--text-primary)] outline-none" />
+        </div>
+
+        <div class="p-2.5 rounded-lg bg-black/30 border border-base-border space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-emerald-300">\u{1F4AC} ${escapeHtml(humanPreview)}</span>
+            <code class="font-mono text-accent shrink-0">${escapeHtml(expr)}</code>
+          </div>
+          <div class="text-[10px] text-[var(--text-muted)]">
+            \u0411\u043B\u0438\u0436\u0430\u0439\u0448\u0438\u0435 \u0437\u0430\u043F\u0443\u0441\u043A\u0438: ${escapeHtml(nextRunsPreview.slice(0, 3).join(" \u2022 "))}
+          </div>
+        </div>
+
+        <div class="flex justify-end">
+          <button id="cr-insert-btn" class="px-3.5 py-1.5 rounded-lg bg-accent text-slate-950 font-bold cursor-pointer">+ \u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443 \u0432 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440</button>
+        </div>
+      </div>
+
+      <!-- \u0421\u043F\u0438\u0441\u043E\u043A \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u043D\u043D\u044B\u0445 \u0437\u0430\u0434\u0430\u0447 \u0442\u0435\u043A\u0443\u0449\u0435\u0433\u043E crontab -->
+      <div class="space-y-2">
+        <div class="font-bold text-[var(--text-primary)]">\u{1F4CB} \u0417\u0430\u0434\u0430\u0447\u0438 \u0432 \u043E\u0442\u043A\u0440\u044B\u0442\u043E\u043C \u0444\u0430\u0439\u043B\u0435 (${jobs.length})</div>
+        ${jobs.length === 0 ? `<div class="p-3 rounded-xl border border-base-border bg-base text-[var(--text-muted)] text-center">\u0417\u0430\u0434\u0430\u0447 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442 \u0438\u043B\u0438 \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0444\u0430\u0439\u043B crontab</div>` : jobs.map((j, idx) => `
+          <div class="cs-cron-card p-3 rounded-xl space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold text-emerald-300">\u{1F4AC} ${escapeHtml(j.human)}</span>
+              <button data-run-idx="${idx}" class="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold shrink-0 cursor-pointer">\u25B6 \u0422\u0435\u0441\u0442</button>
+            </div>
+            <div class="font-mono text-[11px] text-[var(--text-primary)] break-all"><span class="text-accent">${escapeHtml(j.schedule)}</span> ${j.user ? `<span class="text-amber-300">${escapeHtml(j.user)}</span> ` : ""}${escapeHtml(j.command)}</div>
+            ${j.nextRuns.length > 0 ? `<div class="text-[10px] text-[var(--text-muted)]">\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0435 5 \u0437\u0430\u043F\u0443\u0441\u043A\u043E\u0432: ${escapeHtml(j.nextRuns.join(" | "))}</div>` : ""}
+          </div>
+        `).join("")}
+      </div>
+
+      ${testOutput ? `
+        <div>
+          <div class="text-[11px] font-semibold text-[var(--text-muted)] mb-1">\u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0442\u0435\u0441\u0442\u043E\u0432\u043E\u0433\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0430</div>
+          <div id="cr-test-log-host"></div>
+        </div>
+      ` : ""}
+    `;
+      const mountSelect = (selector, opts) => {
+        const host = body.querySelector(selector);
+        if (!host) return;
+        controllers.push(
+          cs.ui.renderDropdown(host, {
+            size: "sm",
+            searchable: opts.searchable,
+            value: opts.value,
+            options: opts.options,
+            onChange: opts.onChange
+          })
+        );
+      };
+      mountSelect("#cr-mode-host", {
+        value: builderMode,
+        options: [
+          { value: "every_n_min", label: "\u041A\u0430\u0436\u0434\u044B\u0435 N \u043C\u0438\u043D\u0443\u0442" },
+          { value: "hourly", label: "\u041A\u0430\u0436\u0434\u044B\u0439 \u0447\u0430\u0441" },
+          { value: "daily", label: "\u041A\u0430\u0436\u0434\u044B\u0439 \u0434\u0435\u043D\u044C" },
+          { value: "weekly", label: "\u041F\u043E \u0434\u043D\u044F\u043C \u043D\u0435\u0434\u0435\u043B\u0438" },
+          { value: "monthly", label: "\u0420\u0430\u0437 \u0432 \u043C\u0435\u0441\u044F\u0446" },
+          { value: "macro", label: "\u0421\u043F\u0435\u0446\u0438\u0430\u043B\u044C\u043D\u043E\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u0435 (@reboot \u0438 \u0434\u0440.)" }
+        ],
+        onChange: (val) => {
+          builderMode = val;
+          paint();
+        }
+      });
+      mountSelect("#cr-every-min-host", {
+        value: String(everyMin),
+        options: [1, 2, 5, 10, 15, 20, 30].map((n) => ({ value: String(n), label: `\u041A\u0430\u0436\u0434\u044B\u0435 ${n} \u043C\u0438\u043D` })),
+        onChange: (val) => {
+          everyMin = Number(val);
+          paint();
+        }
+      });
+      mountSelect("#cr-macro-host", {
+        value: macroVal,
+        options: Object.entries(CRON_MACROS).map(([k, v]) => ({ value: k, label: `${k} \u2014 ${v.label}` })),
+        onChange: (val) => {
+          macroVal = val;
+          paint();
+        }
+      });
+      mountSelect("#cr-hour-host", {
+        value: String(hourVal),
+        searchable: true,
+        options: Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, "0")}:xx` })),
+        onChange: (val) => {
+          hourVal = Number(val);
+          paint();
+        }
+      });
+      mountSelect("#cr-min-host", {
+        value: String(minuteVal),
+        options: [0, 5, 10, 15, 20, 30, 45].map((m) => ({ value: String(m), label: `:${String(m).padStart(2, "0")}` })),
+        onChange: (val) => {
+          minuteVal = Number(val);
+          paint();
+        }
+      });
+      mountSelect("#cr-dow-host", {
+        value: weekdayVal,
+        options: [
+          { value: "1-5", label: "\u041F\u043E \u0431\u0443\u0434\u043D\u044F\u043C (\u041F\u043E\u043D\u0435\u0434\u0435\u043B\u044C\u043D\u0438\u043A \u2014 \u041F\u044F\u0442\u043D\u0438\u0446\u0430)" },
+          { value: "0,6", label: "\u041F\u043E \u0432\u044B\u0445\u043E\u0434\u043D\u044B\u043C (\u0421\u0443\u0431\u0431\u043E\u0442\u0430 \u0438 \u0412\u043E\u0441\u043A\u0440\u0435\u0441\u0435\u043D\u044C\u0435)" },
+          { value: "1", label: "\u041A\u0430\u0436\u0434\u044B\u0439 \u041F\u043E\u043D\u0435\u0434\u0435\u043B\u044C\u043D\u0438\u043A" },
+          { value: "5", label: "\u041A\u0430\u0436\u0434\u0443\u044E \u041F\u044F\u0442\u043D\u0438\u0446\u0443" },
+          { value: "0", label: "\u041A\u0430\u0436\u0434\u043E\u0435 \u0412\u043E\u0441\u043A\u0440\u0435\u0441\u0435\u043D\u044C\u0435" }
+        ],
+        onChange: (val) => {
+          weekdayVal = val;
+          paint();
+        }
+      });
+      mountSelect("#cr-dom-host", {
+        value: String(domVal),
+        options: [1, 5, 10, 15, 20, 25, 28].map((d) => ({ value: String(d), label: `${d}-\u0433\u043E \u0447\u0438\u0441\u043B\u0430` })),
+        onChange: (val) => {
+          domVal = Number(val);
+          paint();
+        }
+      });
+      const testLogHost = body.querySelector("#cr-test-log-host");
+      if (testLogHost && testOutput) {
+        const logScroll = cs.ui.renderScrollArea(testLogHost, {
+          orientation: "both",
+          maxHeight: "160px",
+          className: "rounded-xl bg-black/50 border border-base-border"
+        });
+        controllers.push(logScroll);
+        logScroll.contentEl.innerHTML = `<pre class="p-2.5 font-mono text-[11px] whitespace-pre-wrap">${escapeHtml(testOutput)}</pre>`;
+      }
       root.querySelector("#cr-load-user")?.addEventListener("click", () => loadRemoteCrontab("user"));
       root.querySelector("#cr-load-etc")?.addEventListener("click", () => loadRemoteCrontab("etc"));
       root.querySelector("#cr-lint-btn")?.addEventListener("click", () => runCrontabLint(true));
-      root.querySelector("#cr-mode")?.addEventListener("change", (e) => {
-        builderMode = e.target.value;
-        paint();
-      });
-      root.querySelector("#cr-every-min")?.addEventListener("change", (e) => {
-        everyMin = Number(e.target.value);
-        paint();
-      });
-      root.querySelector("#cr-macro")?.addEventListener("change", (e) => {
-        macroVal = e.target.value;
-        paint();
-      });
-      root.querySelector("#cr-hour")?.addEventListener("change", (e) => {
-        hourVal = Number(e.target.value);
-        paint();
-      });
-      root.querySelector("#cr-min")?.addEventListener("change", (e) => {
-        minuteVal = Number(e.target.value);
-        paint();
-      });
-      root.querySelector("#cr-dow")?.addEventListener("change", (e) => {
-        weekdayVal = e.target.value;
-        paint();
-      });
-      root.querySelector("#cr-dom")?.addEventListener("change", (e) => {
-        domVal = Number(e.target.value);
-        paint();
-      });
-      root.querySelector("#cr-cmd")?.addEventListener("input", (e) => {
+      body.querySelector("#cr-cmd")?.addEventListener("input", (e) => {
         commandInput = e.target.value;
       });
-      root.querySelector("#cr-insert-btn")?.addEventListener("click", () => {
-        const cmd = root.querySelector("#cr-cmd")?.value.trim() || commandInput;
+      body.querySelector("#cr-insert-btn")?.addEventListener("click", () => {
+        const cmd = body.querySelector("#cr-cmd")?.value.trim() || commandInput;
         const lineToAdd = isSys && expr !== "@reboot" ? `${expr} root ${cmd}` : `${expr} ${cmd}`;
         const editor = cs.getEditor?.();
         const current = editor?.getValue?.() ?? cs.getActiveContent?.() ?? "";
@@ -638,7 +703,7 @@ ${lineToAdd}
         cs.showNotification?.("\u0417\u0430\u0434\u0430\u0447\u0430 \u0434\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u0430 \u0432 crontab", "success");
         paint();
       });
-      root.querySelectorAll("[data-run-idx]").forEach((btn) => {
+      body.querySelectorAll("[data-run-idx]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const job = jobs[Number(btn.getAttribute("data-run-idx"))];
           if (!job) return;

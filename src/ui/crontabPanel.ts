@@ -120,6 +120,11 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
   let macroVal = '@reboot';
   let commandInput = '/usr/bin/curl -fsS https://example.com/health';
 
+  const controllers: Array<{ destroy?: () => void }> = [];
+  const cleanup = () => {
+    while (controllers.length > 0) controllers.pop()?.destroy?.();
+  };
+
   const buildExpr = (): string => {
     switch (builderMode) {
       case 'every_n_min': return `*/${everyMin} * * * *`;
@@ -132,6 +137,7 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
   };
 
   const paint = () => {
+    cleanup();
     const file = cs?.getActiveFile?.();
     const content = cs?.getEditor?.()?.getValue?.() ?? cs?.getActiveContent?.() ?? '';
     const isSys = isSystemCrontabPath(file?.path || file?.name);
@@ -143,159 +149,230 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
 
     container.innerHTML = '';
     const root = document.createElement('div');
-    root.className = 'cs-cron-panel flex flex-col h-full w-full text-xs select-none overflow-y-auto';
+    root.className = 'cs-cron-panel flex flex-col h-full w-full text-xs select-none';
 
     root.innerHTML = `
-      <div class="p-3 border-b border-base-border bg-base-default space-y-2">
+      <div class="p-3 border-b border-base-border bg-base space-y-2 shrink-0">
         <div class="flex flex-wrap items-center gap-1.5">
-          <select id="cr-target" class="flex-1 min-w-[140px] px-2 py-1 rounded bg-base-surface border border-base-border text-base-primary">
-            ${targets.map((t, i) => `<option value="${i}" ${t === selectedTarget ? 'selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}
-          </select>
+          <div id="cr-target-host" class="flex-1 min-w-0"></div>
           <button id="cr-load-user" class="px-2.5 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer">crontab -l</button>
           <button id="cr-load-etc" class="px-2.5 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer">/etc/crontab</button>
           <button id="cr-lint-btn" class="px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 cursor-pointer">✓ Проверить</button>
         </div>
       </div>
 
-      <div class="p-3.5 space-y-4 flex-1 overflow-y-auto">
-        <!-- Простой человекочитаемый конструктор интервалов -->
-        <div class="cs-cron-card p-3.5 rounded-xl space-y-3">
-          <div class="font-bold text-base-primary">🛠️ Простой конструктор расписания (без цифр)</div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div>
-              <label class="block text-[11px] text-base-muted mb-1">Как часто запускать?</label>
-              <select id="cr-mode" class="w-full px-2.5 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                <option value="every_n_min" ${builderMode === 'every_n_min' ? 'selected' : ''}>Каждые N минут</option>
-                <option value="hourly" ${builderMode === 'hourly' ? 'selected' : ''}>Каждый час</option>
-                <option value="daily" ${builderMode === 'daily' ? 'selected' : ''}>Каждый день</option>
-                <option value="weekly" ${builderMode === 'weekly' ? 'selected' : ''}>По дням недели</option>
-                <option value="monthly" ${builderMode === 'monthly' ? 'selected' : ''}>Раз в месяц</option>
-                <option value="macro" ${builderMode === 'macro' ? 'selected' : ''}>Специальное событие (@reboot и др.)</option>
-              </select>
-            </div>
-
-            ${builderMode === 'every_n_min' ? `
-              <div>
-                <label class="block text-[11px] text-base-muted mb-1">Интервал</label>
-                <select id="cr-every-min" class="w-full px-2.5 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                  ${[1, 2, 5, 10, 15, 20, 30].map(n => `<option value="${n}" ${everyMin === n ? 'selected' : ''}>Каждые ${n} мин</option>`).join('')}
-                </select>
-              </div>
-            ` : builderMode === 'macro' ? `
-              <div>
-                <label class="block text-[11px] text-base-muted mb-1">Событие</label>
-                <select id="cr-macro" class="w-full px-2.5 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                  ${Object.entries(CRON_MACROS).map(([k, v]) => `<option value="${k}" ${macroVal === k ? 'selected' : ''}>${k} — ${escapeHtml(v.label)}</option>`).join('')}
-                </select>
-              </div>
-            ` : `
-              <div class="grid grid-cols-2 gap-1.5">
-                ${builderMode !== 'hourly' ? `
-                  <div>
-                    <label class="block text-[11px] text-base-muted mb-1">Час</label>
-                    <select id="cr-hour" class="w-full px-2 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                      ${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${hourVal === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:xx</option>`).join('')}
-                    </select>
-                  </div>
-                ` : ''}
-                <div>
-                  <label class="block text-[11px] text-base-muted mb-1">Минута</label>
-                  <select id="cr-min" class="w-full px-2 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                    ${[0, 5, 10, 15, 20, 30, 45].map(m => `<option value="${m}" ${minuteVal === m ? 'selected' : ''}>:${String(m).padStart(2, '0')}</option>`).join('')}
-                  </select>
-                </div>
-              </div>
-            `}
-          </div>
-
-          ${builderMode === 'weekly' ? `
-            <div>
-              <label class="block text-[11px] text-base-muted mb-1">Дни недели</label>
-              <select id="cr-dow" class="w-full px-2.5 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                <option value="1-5" ${weekdayVal === '1-5' ? 'selected' : ''}>По будням (Понедельник — Пятница)</option>
-                <option value="0,6" ${weekdayVal === '0,6' ? 'selected' : ''}>По выходным (Суббота и Воскресенье)</option>
-                <option value="1" ${weekdayVal === '1' ? 'selected' : ''}>Каждый Понедельник</option>
-                <option value="5" ${weekdayVal === '5' ? 'selected' : ''}>Каждую Пятницу</option>
-                <option value="0" ${weekdayVal === '0' ? 'selected' : ''}>Каждое Воскресенье</option>
-              </select>
-            </div>
-          ` : builderMode === 'monthly' ? `
-            <div>
-              <label class="block text-[11px] text-base-muted mb-1">Число месяца</label>
-              <select id="cr-dom" class="w-full px-2.5 py-1.5 rounded-lg bg-base-default border border-base-border text-base-primary">
-                ${[1, 5, 10, 15, 20, 25, 28].map(d => `<option value="${d}" ${domVal === d ? 'selected' : ''}>${d}-го числа</option>`).join('')}
-              </select>
-            </div>
-          ` : ''}
-
-          <div>
-            <label class="block text-[11px] text-base-muted mb-1">Команда (полный путь к бинарнику)</label>
-            <input id="cr-cmd" type="text" value="${escapeHtml(commandInput)}" class="w-full px-2.5 py-1.5 rounded-lg bg-base-default border border-base-border font-mono text-[11px] text-base-primary outline-none" />
-          </div>
-
-          <div class="p-2.5 rounded-lg bg-black/30 border border-base-border space-y-1">
-            <div class="flex items-center justify-between">
-              <span class="font-semibold text-emerald-300">💬 ${escapeHtml(humanPreview)}</span>
-              <code class="font-mono text-accent">${escapeHtml(expr)}</code>
-            </div>
-            <div class="text-[10px] text-base-muted">
-              Ближайшие запуски: ${escapeHtml(nextRunsPreview.slice(0, 3).join(' • '))}
-            </div>
-          </div>
-
-          <div class="flex justify-end">
-            <button id="cr-insert-btn" class="px-3.5 py-1.5 rounded-lg bg-accent text-slate-950 font-bold cursor-pointer">+ Добавить задачу в редактор</button>
-          </div>
-        </div>
-
-        <!-- Список разобранных задач текущего crontab -->
-        <div class="space-y-2">
-          <div class="font-bold text-base-primary">📋 Задачи в открытом файле (${jobs.length})</div>
-          ${jobs.length === 0 ? `<div class="p-3 rounded-xl border border-base-border bg-base-default text-base-muted text-center">Задач пока нет или откройте файл crontab</div>` : jobs.map((j, idx) => `
-            <div class="cs-cron-card p-3 rounded-xl space-y-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="font-semibold text-emerald-300">💬 ${escapeHtml(j.human)}</span>
-                <button data-run-idx="${idx}" class="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold shrink-0 cursor-pointer">▶ Тест</button>
-              </div>
-              <div class="font-mono text-[11px] text-base-primary break-all"><span class="text-accent">${escapeHtml(j.schedule)}</span> ${j.user ? `<span class="text-amber-300">${escapeHtml(j.user)}</span> ` : ''}${escapeHtml(j.command)}</div>
-              ${j.nextRuns.length > 0 ? `<div class="text-[10px] text-base-muted">Следующие 5 запусков: ${escapeHtml(j.nextRuns.join(' | '))}</div>` : ''}
-            </div>
-          `).join('')}
-        </div>
-
-        ${testOutput ? `
-          <div>
-            <div class="text-[11px] font-semibold text-base-muted mb-1">Результат тестового запуска</div>
-            <pre class="p-2.5 rounded-xl bg-black/50 border border-base-border font-mono text-[11px] max-h-40 overflow-auto whitespace-pre-wrap">${escapeHtml(testOutput)}</pre>
-          </div>
-        ` : ''}
-      </div>
+      <div id="cr-body-scroll-host" class="flex-1 min-h-0"></div>
     `;
 
     container.appendChild(root);
 
-    root.querySelector('#cr-target')?.addEventListener('change', (e) => {
-      selectedTarget = targets[Number((e.target as HTMLSelectElement).value)] || targets[0];
+    controllers.push(
+      cs.ui.renderDropdown(root.querySelector('#cr-target-host') as HTMLElement, {
+        size: 'sm',
+        value: String(Math.max(0, targets.indexOf(selectedTarget!))),
+        options: targets.map((t, i) => ({
+          value: String(i),
+          label: t.label,
+          badge: t.mode.toUpperCase(),
+          badgeColor: t.mode === 'local' ? 'blue' : t.mode === 'ssh' ? 'purple' : 'green'
+        })),
+        onChange: (val: string) => {
+          selectedTarget = targets[Number(val)] || targets[0];
+        }
+      })
+    );
+
+    const bodyScroll = cs.ui.renderScrollArea(root.querySelector('#cr-body-scroll-host') as HTMLElement, {
+      orientation: 'vertical',
+      className: 'h-full p-3.5'
     });
+    controllers.push(bodyScroll);
+
+    const body = bodyScroll.contentEl;
+    body.className = 'space-y-4';
+    body.innerHTML = `
+      <!-- Простой человекочитаемый конструктор интервалов -->
+      <div class="cs-cron-card p-3.5 rounded-xl space-y-3">
+        <div class="font-bold text-[var(--text-primary)]">🛠️ Простой конструктор расписания (без цифр)</div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[11px] text-[var(--text-muted)] mb-1">Как часто запускать?</label>
+            <div id="cr-mode-host"></div>
+          </div>
+
+          ${builderMode === 'every_n_min' ? `
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Интервал</label>
+              <div id="cr-every-min-host"></div>
+            </div>
+          ` : builderMode === 'macro' ? `
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Событие</label>
+              <div id="cr-macro-host"></div>
+            </div>
+          ` : `
+            <div class="grid grid-cols-2 gap-1.5">
+              ${builderMode !== 'hourly' ? `
+                <div>
+                  <label class="block text-[11px] text-[var(--text-muted)] mb-1">Час</label>
+                  <div id="cr-hour-host"></div>
+                </div>
+              ` : ''}
+              <div>
+                <label class="block text-[11px] text-[var(--text-muted)] mb-1">Минута</label>
+                <div id="cr-min-host"></div>
+              </div>
+            </div>
+          `}
+        </div>
+
+        ${builderMode === 'weekly' ? `
+          <div>
+            <label class="block text-[11px] text-[var(--text-muted)] mb-1">Дни недели</label>
+            <div id="cr-dow-host"></div>
+          </div>
+        ` : builderMode === 'monthly' ? `
+          <div>
+            <label class="block text-[11px] text-[var(--text-muted)] mb-1">Число месяца</label>
+            <div id="cr-dom-host"></div>
+          </div>
+        ` : ''}
+
+        <div>
+          <label class="block text-[11px] text-[var(--text-muted)] mb-1">Команда (полный путь к бинарнику)</label>
+          <input id="cr-cmd" type="text" value="${escapeHtml(commandInput)}" class="w-full px-2.5 py-1.5 rounded-lg bg-base border border-base-border font-mono text-[11px] text-[var(--text-primary)] outline-none" />
+        </div>
+
+        <div class="p-2.5 rounded-lg bg-black/30 border border-base-border space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-emerald-300">💬 ${escapeHtml(humanPreview)}</span>
+            <code class="font-mono text-accent shrink-0">${escapeHtml(expr)}</code>
+          </div>
+          <div class="text-[10px] text-[var(--text-muted)]">
+            Ближайшие запуски: ${escapeHtml(nextRunsPreview.slice(0, 3).join(' • '))}
+          </div>
+        </div>
+
+        <div class="flex justify-end">
+          <button id="cr-insert-btn" class="px-3.5 py-1.5 rounded-lg bg-accent text-slate-950 font-bold cursor-pointer">+ Добавить задачу в редактор</button>
+        </div>
+      </div>
+
+      <!-- Список разобранных задач текущего crontab -->
+      <div class="space-y-2">
+        <div class="font-bold text-[var(--text-primary)]">📋 Задачи в открытом файле (${jobs.length})</div>
+        ${jobs.length === 0 ? `<div class="p-3 rounded-xl border border-base-border bg-base text-[var(--text-muted)] text-center">Задач пока нет или откройте файл crontab</div>` : jobs.map((j, idx) => `
+          <div class="cs-cron-card p-3 rounded-xl space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold text-emerald-300">💬 ${escapeHtml(j.human)}</span>
+              <button data-run-idx="${idx}" class="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold shrink-0 cursor-pointer">▶ Тест</button>
+            </div>
+            <div class="font-mono text-[11px] text-[var(--text-primary)] break-all"><span class="text-accent">${escapeHtml(j.schedule)}</span> ${j.user ? `<span class="text-amber-300">${escapeHtml(j.user)}</span> ` : ''}${escapeHtml(j.command)}</div>
+            ${j.nextRuns.length > 0 ? `<div class="text-[10px] text-[var(--text-muted)]">Следующие 5 запусков: ${escapeHtml(j.nextRuns.join(' | '))}</div>` : ''}
+          </div>
+        `).join('')}
+      </div>
+
+      ${testOutput ? `
+        <div>
+          <div class="text-[11px] font-semibold text-[var(--text-muted)] mb-1">Результат тестового запуска</div>
+          <div id="cr-test-log-host"></div>
+        </div>
+      ` : ''}
+    `;
+
+    const mountSelect = (selector: string, opts: { value: string; options: Array<{ value: string; label: string }>; searchable?: boolean; onChange: (v: string) => void }) => {
+      const host = body.querySelector(selector) as HTMLElement | null;
+      if (!host) return;
+      controllers.push(
+        cs.ui.renderDropdown(host, {
+          size: 'sm',
+          searchable: opts.searchable,
+          value: opts.value,
+          options: opts.options,
+          onChange: opts.onChange
+        })
+      );
+    };
+
+    mountSelect('#cr-mode-host', {
+      value: builderMode,
+      options: [
+        { value: 'every_n_min', label: 'Каждые N минут' },
+        { value: 'hourly', label: 'Каждый час' },
+        { value: 'daily', label: 'Каждый день' },
+        { value: 'weekly', label: 'По дням недели' },
+        { value: 'monthly', label: 'Раз в месяц' },
+        { value: 'macro', label: 'Специальное событие (@reboot и др.)' }
+      ],
+      onChange: (val) => {
+        builderMode = val as BuilderMode;
+        paint();
+      }
+    });
+
+    mountSelect('#cr-every-min-host', {
+      value: String(everyMin),
+      options: [1, 2, 5, 10, 15, 20, 30].map(n => ({ value: String(n), label: `Каждые ${n} мин` })),
+      onChange: (val) => { everyMin = Number(val); paint(); }
+    });
+
+    mountSelect('#cr-macro-host', {
+      value: macroVal,
+      options: Object.entries(CRON_MACROS).map(([k, v]) => ({ value: k, label: `${k} — ${v.label}` })),
+      onChange: (val) => { macroVal = val; paint(); }
+    });
+
+    mountSelect('#cr-hour-host', {
+      value: String(hourVal),
+      searchable: true,
+      options: Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, '0')}:xx` })),
+      onChange: (val) => { hourVal = Number(val); paint(); }
+    });
+
+    mountSelect('#cr-min-host', {
+      value: String(minuteVal),
+      options: [0, 5, 10, 15, 20, 30, 45].map(m => ({ value: String(m), label: `:${String(m).padStart(2, '0')}` })),
+      onChange: (val) => { minuteVal = Number(val); paint(); }
+    });
+
+    mountSelect('#cr-dow-host', {
+      value: weekdayVal,
+      options: [
+        { value: '1-5', label: 'По будням (Понедельник — Пятница)' },
+        { value: '0,6', label: 'По выходным (Суббота и Воскресенье)' },
+        { value: '1', label: 'Каждый Понедельник' },
+        { value: '5', label: 'Каждую Пятницу' },
+        { value: '0', label: 'Каждое Воскресенье' }
+      ],
+      onChange: (val) => { weekdayVal = val; paint(); }
+    });
+
+    mountSelect('#cr-dom-host', {
+      value: String(domVal),
+      options: [1, 5, 10, 15, 20, 25, 28].map(d => ({ value: String(d), label: `${d}-го числа` })),
+      onChange: (val) => { domVal = Number(val); paint(); }
+    });
+
+    const testLogHost = body.querySelector('#cr-test-log-host') as HTMLElement | null;
+    if (testLogHost && testOutput) {
+      const logScroll = cs.ui.renderScrollArea(testLogHost, {
+        orientation: 'both',
+        maxHeight: '160px',
+        className: 'rounded-xl bg-black/50 border border-base-border'
+      });
+      controllers.push(logScroll);
+      logScroll.contentEl.innerHTML = `<pre class="p-2.5 font-mono text-[11px] whitespace-pre-wrap">${escapeHtml(testOutput)}</pre>`;
+    }
+
     root.querySelector('#cr-load-user')?.addEventListener('click', () => loadRemoteCrontab('user'));
     root.querySelector('#cr-load-etc')?.addEventListener('click', () => loadRemoteCrontab('etc'));
     root.querySelector('#cr-lint-btn')?.addEventListener('click', () => runCrontabLint(true));
+    body.querySelector('#cr-cmd')?.addEventListener('input', (e: Event) => { commandInput = (e.target as HTMLInputElement).value; });
 
-    root.querySelector('#cr-mode')?.addEventListener('change', (e) => {
-      builderMode = (e.target as HTMLSelectElement).value as BuilderMode;
-      paint();
-    });
-    root.querySelector('#cr-every-min')?.addEventListener('change', (e) => { everyMin = Number((e.target as HTMLSelectElement).value); paint(); });
-    root.querySelector('#cr-macro')?.addEventListener('change', (e) => { macroVal = (e.target as HTMLSelectElement).value; paint(); });
-    root.querySelector('#cr-hour')?.addEventListener('change', (e) => { hourVal = Number((e.target as HTMLSelectElement).value); paint(); });
-    root.querySelector('#cr-min')?.addEventListener('change', (e) => { minuteVal = Number((e.target as HTMLSelectElement).value); paint(); });
-    root.querySelector('#cr-dow')?.addEventListener('change', (e) => { weekdayVal = (e.target as HTMLSelectElement).value; paint(); });
-    root.querySelector('#cr-dom')?.addEventListener('change', (e) => { domVal = Number((e.target as HTMLSelectElement).value); paint(); });
-    root.querySelector('#cr-cmd')?.addEventListener('input', (e) => { commandInput = (e.target as HTMLInputElement).value; });
-
-    root.querySelector('#cr-insert-btn')?.addEventListener('click', () => {
-      const cmd = (root.querySelector('#cr-cmd') as HTMLInputElement)?.value.trim() || commandInput;
+    body.querySelector('#cr-insert-btn')?.addEventListener('click', () => {
+      const cmd = (body.querySelector('#cr-cmd') as HTMLInputElement)?.value.trim() || commandInput;
       const lineToAdd = isSys && expr !== '@reboot' ? `${expr} root ${cmd}` : `${expr} ${cmd}`;
       const editor = cs.getEditor?.();
       const current = editor?.getValue?.() ?? cs.getActiveContent?.() ?? '';
@@ -306,7 +383,7 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
       paint();
     });
 
-    root.querySelectorAll('[data-run-idx]').forEach(btn => {
+    (body as HTMLElement).querySelectorAll('[data-run-idx]').forEach((btn: Element) => {
       btn.addEventListener('click', async () => {
         const job = jobs[Number(btn.getAttribute('data-run-idx'))];
         if (!job) return;
