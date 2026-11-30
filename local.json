@@ -1,0 +1,5 @@
+{
+  "panel": "Crontab Конструктор",
+  "load_user": "Загрузить crontab -l",
+  "test_run": "Тестовый запуск"
+}

@@ -1,31 +1,47 @@
 {
-  "id": "my-plugin",
-  "name": "My Custom Plugin",
+  "id": "crontab",
+  "name": "Crontab Studio",
   "version": "1.0.0",
-  "description": "Custom extension for Config Studio built with official plugin template",
-  "author": "Author Name <author@example.com>",
-  "license": "MIT",
-  "icon": "puzzle",
+  "description": "Человекочитаемый планировщик Cron: конструктор интервалов без заучивания цифр, перевод на русский язык (Humanizer), расчёт 5 запусков, поддержка @reboot/crontab -l (Local/SSH/Agent), линтер и тестовый запуск",
+  "author": "Config Studio Team",
+  "homepage": "https://github.com/config-studio/config-studio-crontab",
+  "icon": "clock",
   "entry": "main.js",
   "css": "style.css",
   "styles": ["style.css"],
   "permissions": [
-    "fs.read",
-    "fs.write",
     "ui.panels",
     "toolbar",
-    "contextmenu"
+    "contextmenu",
+    "terminal.exec",
+    "remote.exec"
   ],
+  "fileMatches": [
+    "crontab",
+    "cron.*",
+    "/etc/cron*/**",
+    "/etc/crontab"
+  ],
+  "optionalDependencies": {
+    "servers": ">=1.0.0"
+  },
   "locales": {
     "ru": {
-      "name": "Мой плагин",
-      "description": "Пользовательское расширение для Config Studio"
+      "name": "Crontab Studio",
+      "description": "Планировщик Cron: конструктор интервалов, русский Humanizer, 5 ближайших запусков, Linter и Test Run"
     },
     "en": {
-      "name": "My Custom Plugin",
-      "description": "Custom extension for Config Studio"
+      "name": "Crontab Studio",
+      "description": "Visual Crontab Studio: interval builder, Russian humanizer, next 5 runs calculator, linter, and test runner"
     }
   },
-  "minAppVersion": "2.3.6",
-  "tags": ["template", "custom"]
+  "actionToolbar": {
+    "primaryAction": "panel",
+    "targets": [
+      { "id": "panel", "label": "Crontab Конструктор" },
+      { "id": "load-user", "label": "Загрузить crontab -l" },
+      { "id": "lint", "label": "Проверить Crontab" }
+    ]
+  },
+  "minAppVersion": "2.3.6"
 }
