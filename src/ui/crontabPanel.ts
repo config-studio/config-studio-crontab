@@ -155,9 +155,9 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
       <div class="p-3 border-b border-base-border bg-base space-y-2 shrink-0">
         <div class="flex flex-wrap items-center gap-1.5">
           <div id="cr-target-host" class="flex-1 min-w-0"></div>
-          <button id="cr-load-user" class="px-2.5 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer">crontab -l</button>
-          <button id="cr-load-etc" class="px-2.5 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer">/etc/crontab</button>
-          <button id="cr-lint-btn" class="px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 cursor-pointer">✓ Проверить</button>
+          <div id="cr-load-user-host"></div>
+          <div id="cr-load-etc-host"></div>
+          <div id="cr-lint-btn-host"></div>
         </div>
       </div>
 
@@ -239,10 +239,7 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
           </div>
         ` : ''}
 
-        <div>
-          <label class="block text-[11px] text-[var(--text-muted)] mb-1">Команда (полный путь к бинарнику)</label>
-          <input id="cr-cmd" type="text" value="${escapeHtml(commandInput)}" class="w-full px-2.5 py-1.5 rounded-lg bg-base border border-base-border font-mono text-[11px] text-[var(--text-primary)] outline-none" />
-        </div>
+        <div id="cr-cmd-host"></div>
 
         <div class="p-2.5 rounded-lg bg-black/30 border border-base-border space-y-1">
           <div class="flex items-center justify-between gap-2">
@@ -255,7 +252,7 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
         </div>
 
         <div class="flex justify-end">
-          <button id="cr-insert-btn" class="px-3.5 py-1.5 rounded-lg bg-accent text-slate-950 font-bold cursor-pointer">+ Добавить задачу в редактор</button>
+          <div id="cr-insert-btn-host"></div>
         </div>
       </div>
 
@@ -265,12 +262,7 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
         <div id="cr-jobs-list-host"></div>
       </div>
 
-      ${testOutput ? `
-        <div>
-          <div class="text-[11px] font-semibold text-[var(--text-muted)] mb-1">Результат тестового запуска</div>
-          <div id="cr-test-log-host"></div>
-        </div>
-      ` : ''}
+      ${testOutput ? `<div id="cr-test-log-host"></div>` : ''}
     `;
 
     const mountSelect = (selector: string, opts: { value: string; options: Array<{ value: string; label: string }>; searchable?: boolean; onChange: (v: string) => void }) => {
@@ -348,13 +340,16 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
 
     const testLogHost = body.querySelector('#cr-test-log-host') as HTMLElement | null;
     if (testLogHost && testOutput) {
-      const logScroll = cs.ui.renderScrollArea(testLogHost, {
-        orientation: 'both',
-        maxHeight: '160px',
-        className: 'rounded-xl bg-black/50 border border-base-border'
-      });
-      controllers.push(logScroll);
-      logScroll.contentEl.innerHTML = `<pre class="p-2.5 font-mono text-[11px] whitespace-pre-wrap">${escapeHtml(testOutput)}</pre>`;
+      controllers.push(
+        cs.ui.renderCodeBlock(testLogHost, {
+          code: testOutput,
+          title: 'Результат тестового запуска',
+          language: 'bash',
+          copyable: true,
+          wrap: true,
+          maxHeight: '160px',
+        })
+      );
     }
 
     const jobsHost = body.querySelector('#cr-jobs-list-host') as HTMLElement | null;
@@ -375,7 +370,17 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
                 variant: 'secondary' as const,
                 size: 'xs' as const,
                 onClick: async () => {
-                  if (!window.confirm(`Выполнить команду на «${selectedTarget?.label}»?\n\n${j.command}`)) return;
+                  const message = `Выполнить команду на «${selectedTarget?.label}»?\n\n${j.command}`;
+                  const confirmed = typeof cs.ui?.confirm === 'function'
+                    ? await cs.ui.confirm({
+                        title: 'Тестовый запуск',
+                        message,
+                        confirmText: 'Выполнить',
+                        cancelText: 'Отмена',
+                        variant: 'warning',
+                      })
+                    : window.confirm(message);
+                  if (!confirmed) return;
                   testOutput = `$ ${j.command}\nВыполнение...`;
                   paint();
                   const res = await executeOnTarget(PLUGIN_ID, selectedTarget!, j.command);
@@ -389,22 +394,76 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
       );
     }
 
-    root.querySelector('#cr-load-user')?.addEventListener('click', () => loadRemoteCrontab('user'));
-    root.querySelector('#cr-load-etc')?.addEventListener('click', () => loadRemoteCrontab('etc'));
-    root.querySelector('#cr-lint-btn')?.addEventListener('click', () => runCrontabLint(true));
-    body.querySelector('#cr-cmd')?.addEventListener('input', (e: Event) => { commandInput = (e.target as HTMLInputElement).value; });
+    const loadUserHost = root.querySelector('#cr-load-user-host') as HTMLElement | null;
+    if (loadUserHost) {
+      controllers.push(
+        cs.ui.renderButton(loadUserHost, {
+          label: 'crontab -l',
+          variant: 'secondary',
+          size: 'xs',
+          onClick: () => loadRemoteCrontab('user'),
+        })
+      );
+    }
+    const loadEtcHost = root.querySelector('#cr-load-etc-host') as HTMLElement | null;
+    if (loadEtcHost) {
+      controllers.push(
+        cs.ui.renderButton(loadEtcHost, {
+          label: '/etc/crontab',
+          variant: 'secondary',
+          size: 'xs',
+          onClick: () => loadRemoteCrontab('etc'),
+        })
+      );
+    }
+    const lintHost = root.querySelector('#cr-lint-btn-host') as HTMLElement | null;
+    if (lintHost) {
+      controllers.push(
+        cs.ui.renderButton(lintHost, {
+          label: '✓ Проверить',
+          variant: 'outline',
+          size: 'xs',
+          className: '!text-amber-300 !border-amber-500/30',
+          onClick: () => runCrontabLint(true),
+        })
+      );
+    }
 
-    body.querySelector('#cr-insert-btn')?.addEventListener('click', () => {
-      const cmd = (body.querySelector('#cr-cmd') as HTMLInputElement)?.value.trim() || commandInput;
-      const lineToAdd = isSys && expr !== '@reboot' ? `${expr} root ${cmd}` : `${expr} ${cmd}`;
-      const editor = cs.getEditor?.();
-      const current = editor?.getValue?.() ?? cs.getActiveContent?.() ?? '';
-      const next = (current ? current.trimEnd() + '\n' : '') + `# ${humanPreview}\n${lineToAdd}\n`;
-      if (editor?.setValue) editor.setValue(next);
-      else cs.setActiveContent?.(next);
-      cs.showNotification?.('Задача добавлена в crontab', 'success');
-      paint();
-    });
+    const cmdHost = body.querySelector('#cr-cmd-host') as HTMLElement | null;
+    const cmdCtrl = cmdHost
+      ? cs.ui.renderInput(cmdHost, {
+          label: 'Команда (полный путь к бинарнику)',
+          value: commandInput,
+          copyable: true,
+          className: 'font-mono text-[11px]',
+          onChange: (val: string) => {
+            commandInput = val;
+          },
+        })
+      : null;
+    if (cmdCtrl) controllers.push(cmdCtrl);
+
+    const insertBtnHost = body.querySelector('#cr-insert-btn-host') as HTMLElement | null;
+    if (insertBtnHost) {
+      controllers.push(
+        cs.ui.renderButton(insertBtnHost, {
+          label: '+ Добавить задачу в редактор',
+          variant: 'primary',
+          size: 'sm',
+          onClick: () => {
+            const cmd = (cmdCtrl?.getValue?.() ?? commandInput).trim() || commandInput;
+            const lineToAdd = isSys && expr !== '@reboot' ? `${expr} root ${cmd}` : `${expr} ${cmd}`;
+            const editor = cs.getEditor?.();
+            const current = editor?.getValue?.() ?? cs.getActiveContent?.() ?? '';
+            const next = (current ? current.trimEnd() + '\n' : '') + `# ${humanPreview}\n${lineToAdd}\n`;
+            if (editor?.setValue) editor.setValue(next);
+            else cs.setActiveContent?.(next);
+            cs.showNotification?.('Задача добавлена в crontab', 'success');
+            paint();
+          },
+        })
+      );
+    }
   };
 
   paint();

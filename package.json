@@ -1,6 +1,6 @@
 {
   "name": "config-studio-crontab",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Crontab & Timers Visualizer for Config Studio",
   "main": "main.js",
   "scripts": {

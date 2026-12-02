@@ -469,9 +469,9 @@ var ConfigStudioCustomPlugin = (() => {
       <div class="p-3 border-b border-base-border bg-base space-y-2 shrink-0">
         <div class="flex flex-wrap items-center gap-1.5">
           <div id="cr-target-host" class="flex-1 min-w-0"></div>
-          <button id="cr-load-user" class="px-2.5 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer">crontab -l</button>
-          <button id="cr-load-etc" class="px-2.5 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer">/etc/crontab</button>
-          <button id="cr-lint-btn" class="px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 cursor-pointer">\u2713 \u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C</button>
+          <div id="cr-load-user-host"></div>
+          <div id="cr-load-etc-host"></div>
+          <div id="cr-lint-btn-host"></div>
         </div>
       </div>
 
@@ -549,10 +549,7 @@ var ConfigStudioCustomPlugin = (() => {
           </div>
         ` : ""}
 
-        <div>
-          <label class="block text-[11px] text-[var(--text-muted)] mb-1">\u041A\u043E\u043C\u0430\u043D\u0434\u0430 (\u043F\u043E\u043B\u043D\u044B\u0439 \u043F\u0443\u0442\u044C \u043A \u0431\u0438\u043D\u0430\u0440\u043D\u0438\u043A\u0443)</label>
-          <input id="cr-cmd" type="text" value="${escapeHtml(commandInput)}" class="w-full px-2.5 py-1.5 rounded-lg bg-base border border-base-border font-mono text-[11px] text-[var(--text-primary)] outline-none" />
-        </div>
+        <div id="cr-cmd-host"></div>
 
         <div class="p-2.5 rounded-lg bg-black/30 border border-base-border space-y-1">
           <div class="flex items-center justify-between gap-2">
@@ -565,7 +562,7 @@ var ConfigStudioCustomPlugin = (() => {
         </div>
 
         <div class="flex justify-end">
-          <button id="cr-insert-btn" class="px-3.5 py-1.5 rounded-lg bg-accent text-slate-950 font-bold cursor-pointer">+ \u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443 \u0432 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440</button>
+          <div id="cr-insert-btn-host"></div>
         </div>
       </div>
 
@@ -575,12 +572,7 @@ var ConfigStudioCustomPlugin = (() => {
         <div id="cr-jobs-list-host"></div>
       </div>
 
-      ${testOutput ? `
-        <div>
-          <div class="text-[11px] font-semibold text-[var(--text-muted)] mb-1">\u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0442\u0435\u0441\u0442\u043E\u0432\u043E\u0433\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0430</div>
-          <div id="cr-test-log-host"></div>
-        </div>
-      ` : ""}
+      ${testOutput ? `<div id="cr-test-log-host"></div>` : ""}
     `;
       const mountSelect = (selector, opts) => {
         const host = body.querySelector(selector);
@@ -667,13 +659,16 @@ var ConfigStudioCustomPlugin = (() => {
       });
       const testLogHost = body.querySelector("#cr-test-log-host");
       if (testLogHost && testOutput) {
-        const logScroll = cs.ui.renderScrollArea(testLogHost, {
-          orientation: "both",
-          maxHeight: "160px",
-          className: "rounded-xl bg-black/50 border border-base-border"
-        });
-        controllers.push(logScroll);
-        logScroll.contentEl.innerHTML = `<pre class="p-2.5 font-mono text-[11px] whitespace-pre-wrap">${escapeHtml(testOutput)}</pre>`;
+        controllers.push(
+          cs.ui.renderCodeBlock(testLogHost, {
+            code: testOutput,
+            title: "\u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0442\u0435\u0441\u0442\u043E\u0432\u043E\u0433\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0430",
+            language: "bash",
+            copyable: true,
+            wrap: true,
+            maxHeight: "160px"
+          })
+        );
       }
       const jobsHost = body.querySelector("#cr-jobs-list-host");
       if (jobsHost) {
@@ -693,9 +688,17 @@ var ConfigStudioCustomPlugin = (() => {
                   variant: "secondary",
                   size: "xs",
                   onClick: async () => {
-                    if (!window.confirm(`\u0412\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C \u043A\u043E\u043C\u0430\u043D\u0434\u0443 \u043D\u0430 \xAB${selectedTarget?.label}\xBB?
+                    const message = `\u0412\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C \u043A\u043E\u043C\u0430\u043D\u0434\u0443 \u043D\u0430 \xAB${selectedTarget?.label}\xBB?
 
-${j.command}`)) return;
+${j.command}`;
+                    const confirmed = typeof cs.ui?.confirm === "function" ? await cs.ui.confirm({
+                      title: "\u0422\u0435\u0441\u0442\u043E\u0432\u044B\u0439 \u0437\u0430\u043F\u0443\u0441\u043A",
+                      message,
+                      confirmText: "\u0412\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C",
+                      cancelText: "\u041E\u0442\u043C\u0435\u043D\u0430",
+                      variant: "warning"
+                    }) : window.confirm(message);
+                    if (!confirmed) return;
                     testOutput = `$ ${j.command}
 \u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435...`;
                     paint();
@@ -712,25 +715,74 @@ ${res.stderr}`.trim();
           })
         );
       }
-      root.querySelector("#cr-load-user")?.addEventListener("click", () => loadRemoteCrontab("user"));
-      root.querySelector("#cr-load-etc")?.addEventListener("click", () => loadRemoteCrontab("etc"));
-      root.querySelector("#cr-lint-btn")?.addEventListener("click", () => runCrontabLint(true));
-      body.querySelector("#cr-cmd")?.addEventListener("input", (e) => {
-        commandInput = e.target.value;
-      });
-      body.querySelector("#cr-insert-btn")?.addEventListener("click", () => {
-        const cmd = body.querySelector("#cr-cmd")?.value.trim() || commandInput;
-        const lineToAdd = isSys && expr !== "@reboot" ? `${expr} root ${cmd}` : `${expr} ${cmd}`;
-        const editor = cs.getEditor?.();
-        const current = editor?.getValue?.() ?? cs.getActiveContent?.() ?? "";
-        const next = (current ? current.trimEnd() + "\n" : "") + `# ${humanPreview}
+      const loadUserHost = root.querySelector("#cr-load-user-host");
+      if (loadUserHost) {
+        controllers.push(
+          cs.ui.renderButton(loadUserHost, {
+            label: "crontab -l",
+            variant: "secondary",
+            size: "xs",
+            onClick: () => loadRemoteCrontab("user")
+          })
+        );
+      }
+      const loadEtcHost = root.querySelector("#cr-load-etc-host");
+      if (loadEtcHost) {
+        controllers.push(
+          cs.ui.renderButton(loadEtcHost, {
+            label: "/etc/crontab",
+            variant: "secondary",
+            size: "xs",
+            onClick: () => loadRemoteCrontab("etc")
+          })
+        );
+      }
+      const lintHost = root.querySelector("#cr-lint-btn-host");
+      if (lintHost) {
+        controllers.push(
+          cs.ui.renderButton(lintHost, {
+            label: "\u2713 \u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C",
+            variant: "outline",
+            size: "xs",
+            className: "!text-amber-300 !border-amber-500/30",
+            onClick: () => runCrontabLint(true)
+          })
+        );
+      }
+      const cmdHost = body.querySelector("#cr-cmd-host");
+      const cmdCtrl = cmdHost ? cs.ui.renderInput(cmdHost, {
+        label: "\u041A\u043E\u043C\u0430\u043D\u0434\u0430 (\u043F\u043E\u043B\u043D\u044B\u0439 \u043F\u0443\u0442\u044C \u043A \u0431\u0438\u043D\u0430\u0440\u043D\u0438\u043A\u0443)",
+        value: commandInput,
+        copyable: true,
+        className: "font-mono text-[11px]",
+        onChange: (val) => {
+          commandInput = val;
+        }
+      }) : null;
+      if (cmdCtrl) controllers.push(cmdCtrl);
+      const insertBtnHost = body.querySelector("#cr-insert-btn-host");
+      if (insertBtnHost) {
+        controllers.push(
+          cs.ui.renderButton(insertBtnHost, {
+            label: "+ \u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443 \u0432 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440",
+            variant: "primary",
+            size: "sm",
+            onClick: () => {
+              const cmd = (cmdCtrl?.getValue?.() ?? commandInput).trim() || commandInput;
+              const lineToAdd = isSys && expr !== "@reboot" ? `${expr} root ${cmd}` : `${expr} ${cmd}`;
+              const editor = cs.getEditor?.();
+              const current = editor?.getValue?.() ?? cs.getActiveContent?.() ?? "";
+              const next = (current ? current.trimEnd() + "\n" : "") + `# ${humanPreview}
 ${lineToAdd}
 `;
-        if (editor?.setValue) editor.setValue(next);
-        else cs.setActiveContent?.(next);
-        cs.showNotification?.("\u0417\u0430\u0434\u0430\u0447\u0430 \u0434\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u0430 \u0432 crontab", "success");
-        paint();
-      });
+              if (editor?.setValue) editor.setValue(next);
+              else cs.setActiveContent?.(next);
+              cs.showNotification?.("\u0417\u0430\u0434\u0430\u0447\u0430 \u0434\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u0430 \u0432 crontab", "success");
+              paint();
+            }
+          })
+        );
+      }
     };
     paint();
   }
