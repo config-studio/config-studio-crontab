@@ -1,10 +1,11 @@
+import { getCS } from '@config-studio/plugin-sdk';
 import { isCronFile, parseCrontabOutline } from './cron';
 import { loadRemoteCrontab, runCrontabLint, toggleCrontabSplitPanel } from './ui/crontabPanel';
 
 const PLUGIN_ID = 'crontab';
 
 export function initializePlugin(manifest?: { id?: string; name?: string; version?: string }): void {
-  const cs = (typeof window !== 'undefined' ? (window as any).ConfigStudio : undefined) || (globalThis as any).ConfigStudio;
+  const cs = getCS();
   if (!cs) {
     console.warn('[Crontab Studio] ConfigStudio API not found.');
     return;
@@ -15,7 +16,7 @@ export function initializePlugin(manifest?: { id?: string; name?: string; versio
     for (const lang of ['shell', 'plaintext', 'cron', 'crontab', 'conf']) {
       cs.registerOutlineProvider({
         language: lang,
-        parse: (content: string, filename: string) => isCronFile(filename) ? parseCrontabOutline(content, filename) : []
+        parse: (content: string, filename: string) => (isCronFile(filename) ? parseCrontabOutline(content, filename) : []),
       });
     }
   }
@@ -30,9 +31,9 @@ export function initializePlugin(manifest?: { id?: string; name?: string; versio
     options: [
       { id: 'panel', label: 'Открыть Crontab Конструктор', isDefault: true, onClick: () => toggleCrontabSplitPanel() },
       { id: 'load-user', label: 'Загрузить crontab -l (Local/SSH/Agent)', onClick: () => loadRemoteCrontab('user') },
-      { id: 'lint', label: 'Проверить Crontab', onClick: () => runCrontabLint(true) }
+      { id: 'lint', label: 'Проверить Crontab', onClick: () => runCrontabLint(true) },
     ],
-    onClick: () => toggleCrontabSplitPanel()
+    onClick: () => toggleCrontabSplitPanel(),
   });
 
   // 3. Context Menu
@@ -41,23 +42,23 @@ export function initializePlugin(manifest?: { id?: string; name?: string; versio
     pluginId: PLUGIN_ID,
     label: '⏰ Расшифровать и настроить в Crontab Studio',
     group: 'tools',
-    isVisible: (target: any) => isCronFile(target?.path || target?.name),
-    onClick: () => toggleCrontabSplitPanel()
+    isVisible: (target) => isCronFile(typeof target === 'string' ? target : target?.path || target?.name),
+    onClick: () => toggleCrontabSplitPanel(),
   });
 
   // 4. Linter on Save & Open
-  cs.onFileSave?.((file: any) => {
+  cs.onFileSave?.((file) => {
     if (isCronFile(file?.path || file?.name)) {
       runCrontabLint(false);
     }
   });
-  cs.onFileOpen?.((file: any) => {
+  cs.onFileOpen?.((file) => {
     if (isCronFile(file?.path || file?.name)) {
       setTimeout(() => runCrontabLint(false), 180);
     }
   });
 
-  console.log('[Crontab Studio v1.0.0] Loaded.');
+  console.log('[Crontab Studio v1.0.4] Loaded.');
 }
 
 if (typeof window !== 'undefined') {

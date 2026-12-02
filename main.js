@@ -24,6 +24,32 @@ var ConfigStudioCustomPlugin = (() => {
     initializePlugin: () => initializePlugin
   });
 
+  // node_modules/@config-studio/plugin-sdk/dist/index.mjs
+  function getCS() {
+    if (typeof window !== "undefined" && window.ConfigStudio) {
+      return window.ConfigStudio;
+    }
+    return globalThis.ConfigStudio;
+  }
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function getNodeBuffer() {
+    return globalThis.Buffer;
+  }
+  function encodeUtf8Base64(text) {
+    const buf = getNodeBuffer();
+    if (buf && typeof btoa === "undefined") {
+      return buf.from(text, "utf8").toString("base64");
+    }
+    const bytes = new TextEncoder().encode(text);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 1) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+  }
+
   // src/cron.ts
   var CRON_MACROS = {
     "@reboot": { expr: "", label: "\u041F\u0440\u0438 \u043A\u0430\u0436\u0434\u043E\u0439 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0435 \u0441\u0438\u0441\u0442\u0435\u043C\u044B (\u043F\u043E\u0441\u043B\u0435 \u0440\u0435\u0441\u0442\u0430\u0440\u0442\u0430)" },
@@ -283,84 +309,19 @@ var ConfigStudioCustomPlugin = (() => {
     }));
   }
 
-  // src/exec.ts
-  async function listExecTargets(pluginId) {
-    const targets = [{ mode: "local", label: "\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u0430\u044F \u043C\u0430\u0448\u0438\u043D\u0430 (Local)" }];
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
-    if (!cs) return targets;
-    try {
-      const fleet = cs.services?.getOptional ? await cs.services.getOptional("fleet-manager", pluginId) : null;
-      if (fleet && typeof fleet.getServers === "function") {
-        for (const srv of fleet.getServers() || []) {
-          if (srv.id === "localhost") continue;
-          if (srv.connection?.agent?.enabled && srv.connection.agent.url) {
-            targets.push({ mode: "agent", hostId: srv.id, agentUrl: srv.connection.agent.url, label: `\u26A1 Agent: ${srv.name || srv.id}` });
-          } else if (srv.connection?.ssh?.enabled) {
-            targets.push({ mode: "ssh", hostId: srv.id, label: `\u{1F511} SSH: ${srv.name || srv.id}` });
-          }
-        }
-      }
-    } catch (_) {
-    }
-    try {
-      for (const h of cs.ssh?.list ? cs.ssh.list() : []) {
-        if (!targets.some((t) => t.hostId === h.id)) {
-          targets.push({ mode: "ssh", hostId: h.id, label: `\u{1F511} SSH: ${h.name || h.host}` });
-        }
-      }
-    } catch (_) {
-    }
-    return targets;
-  }
-  async function executeOnTarget(pluginId, target, shellCmd) {
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
-    if (!cs) return { exitCode: 1, stdout: "", stderr: "ConfigStudio API \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D" };
-    const t0 = Date.now();
-    if (target.mode === "local") {
-      const res2 = await cs.exec({ pluginId, command: "sh", args: ["-c", shellCmd] });
-      return { exitCode: res2.exitCode ?? 0, stdout: res2.stdout || "", stderr: res2.stderr || "", durationMs: Date.now() - t0, error: res2.error };
-    }
-    if (target.mode === "agent" && target.agentUrl) {
-      const res2 = await fetch("/api/remote-proxy/api/plugins/exec", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-ConfigStudio-Web": "1", "X-Remote-Target": target.agentUrl },
-        body: JSON.stringify({ pluginId, command: "sh", args: ["-c", shellCmd], confirmed: true })
-      });
-      const data2 = await res2.json();
-      return { exitCode: data2.exitCode ?? (res2.ok ? 0 : 1), stdout: data2.stdout || "", stderr: data2.stderr || data2.error || "", durationMs: Date.now() - t0, error: data2.error };
-    }
-    const res = await fetch("/api/ssh/exec", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-ConfigStudio-Web": "1" },
-      body: JSON.stringify({ hostId: target.hostId, cmd: shellCmd, timeoutSec: 30 })
-    });
-    const data = await res.json();
-    return { exitCode: data.exitCode ?? (res.ok ? 0 : 1), stdout: data.stdout || "", stderr: data.stderr || data.error || "", durationMs: Date.now() - t0, error: data.error };
-  }
-
   // src/ui/crontabPanel.ts
   var PLUGIN_ID = "crontab";
   var panelOpen = false;
   var selectedTarget = null;
   var testOutput = "";
-  function escapeHtml(text) {
-    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  }
-  function encodeUtf8Base64(text) {
-    if (typeof btoa !== "function" || typeof TextEncoder === "undefined") return "";
-    const bytes = new TextEncoder().encode(text);
-    let bin = "";
-    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    return btoa(bin);
-  }
   async function runCrontabLint(showToast = false) {
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
+    const cs = getCS();
     const editor = cs?.getEditor?.();
     const monaco = cs?.getMonaco?.();
     const model = editor?.getModel?.();
     const file = cs?.getActiveFile?.();
     const filename = file?.path || file?.name || "";
-    if (!editor || !monaco || !model || !isCronFile(filename)) return [];
+    if (!cs || !editor || !monaco || !model || !isCronFile(filename)) return [];
     const warnings = lintCrontab(model.getValue(), isSystemCrontabPath(filename));
     monaco.editor.setModelMarkers(
       model,
@@ -383,11 +344,12 @@ var ConfigStudioCustomPlugin = (() => {
     return warnings;
   }
   async function loadRemoteCrontab(kind) {
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
-    const targets = await listExecTargets(PLUGIN_ID);
+    const cs = getCS();
+    if (!cs) return;
+    const targets = await cs.targets.list(PLUGIN_ID);
     const target = selectedTarget || targets[0];
     const cmd = kind === "user" ? 'crontab -l 2>/dev/null || echo "# \u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u0438\u0439 crontab \u043F\u0443\u0441\u0442"' : 'cat /etc/crontab 2>/dev/null || echo "# /etc/crontab \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D"';
-    const res = await executeOnTarget(PLUGIN_ID, target, cmd);
+    const res = await cs.targets.exec(PLUGIN_ID, target, cmd);
     const content = res.stdout.endsWith("\n") ? res.stdout : res.stdout + "\n";
     const virtualPath = kind === "user" ? `cron://${target.hostId || "local"}/user-crontab` : `cron://${target.hostId || "local"}/etc/crontab`;
     await cs.openCustomTab?.({
@@ -400,7 +362,7 @@ var ConfigStudioCustomPlugin = (() => {
         const normalized = newContent.endsWith("\n") ? newContent : newContent + "\n";
         const b64 = encodeUtf8Base64(normalized);
         const saveCmd = kind === "user" ? `printf '%s' '${b64}' | base64 -d | crontab -` : `printf '%s' '${b64}' | base64 -d | tee /etc/crontab >/dev/null`;
-        const saveRes = await executeOnTarget(PLUGIN_ID, target, saveCmd);
+        const saveRes = await cs.targets.exec(PLUGIN_ID, target, saveCmd);
         if (saveRes.exitCode === 0) {
           cs.showNotification?.(`Crontab \u0443\u0441\u043F\u0435\u0448\u043D\u043E \u043F\u0440\u0438\u043C\u0435\u043D\u0451\u043D \u043D\u0430 ${target.label}`, "success");
         } else {
@@ -410,7 +372,8 @@ var ConfigStudioCustomPlugin = (() => {
     });
   }
   async function toggleCrontabSplitPanel() {
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
+    const cs = getCS();
+    if (!cs) return;
     panelOpen = !panelOpen;
     cs.toggleSplitPanel({
       id: "crontab-visual-panel",
@@ -422,8 +385,9 @@ var ConfigStudioCustomPlugin = (() => {
     });
   }
   async function renderCrontabPanel(container) {
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
-    const targets = await listExecTargets(PLUGIN_ID);
+    const cs = getCS();
+    if (!cs) return;
+    const targets = await cs.targets.list(PLUGIN_ID);
     if (!selectedTarget) selectedTarget = targets[0];
     let builderMode = "daily";
     let everyMin = 15;
@@ -691,18 +655,18 @@ var ConfigStudioCustomPlugin = (() => {
                     const message = `\u0412\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C \u043A\u043E\u043C\u0430\u043D\u0434\u0443 \u043D\u0430 \xAB${selectedTarget?.label}\xBB?
 
 ${j.command}`;
-                    const confirmed = typeof cs.ui?.confirm === "function" ? await cs.ui.confirm({
+                    const confirmed = await cs.ui.confirm({
                       title: "\u0422\u0435\u0441\u0442\u043E\u0432\u044B\u0439 \u0437\u0430\u043F\u0443\u0441\u043A",
                       message,
                       confirmText: "\u0412\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C",
                       cancelText: "\u041E\u0442\u043C\u0435\u043D\u0430",
                       variant: "warning"
-                    }) : window.confirm(message);
+                    });
                     if (!confirmed) return;
                     testOutput = `$ ${j.command}
 \u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435...`;
                     paint();
-                    const res = await executeOnTarget(PLUGIN_ID, selectedTarget, j.command);
+                    const res = await cs.targets.exec(PLUGIN_ID, selectedTarget, j.command);
                     testOutput = `$ ${j.command}
 Exit: ${res.exitCode} (${res.durationMs || 0} ms)
 ${res.stdout}
@@ -790,7 +754,7 @@ ${lineToAdd}
   // src/index.ts
   var PLUGIN_ID2 = "crontab";
   function initializePlugin(manifest) {
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
+    const cs = getCS();
     if (!cs) {
       console.warn("[Crontab Studio] ConfigStudio API not found.");
       return;
@@ -821,7 +785,7 @@ ${lineToAdd}
       pluginId: PLUGIN_ID2,
       label: "\u23F0 \u0420\u0430\u0441\u0448\u0438\u0444\u0440\u043E\u0432\u0430\u0442\u044C \u0438 \u043D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C \u0432 Crontab Studio",
       group: "tools",
-      isVisible: (target) => isCronFile(target?.path || target?.name),
+      isVisible: (target) => isCronFile(typeof target === "string" ? target : target?.path || target?.name),
       onClick: () => toggleCrontabSplitPanel()
     });
     cs.onFileSave?.((file) => {
@@ -834,7 +798,7 @@ ${lineToAdd}
         setTimeout(() => runCrontabLint(false), 180);
       }
     });
-    console.log("[Crontab Studio v1.0.0] Loaded.");
+    console.log("[Crontab Studio v1.0.4] Loaded.");
   }
   if (typeof window !== "undefined") {
     initializePlugin();

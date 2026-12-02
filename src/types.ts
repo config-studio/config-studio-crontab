@@ -1,17 +1,4 @@
-export interface ExecTarget {
-  mode: 'local' | 'ssh' | 'agent';
-  hostId?: string;
-  agentUrl?: string;
-  label: string;
-}
-
-export interface ExecOutput {
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-  durationMs?: number;
-  error?: string;
-}
+export type { ExecTarget, TargetExecOutput as ExecOutput } from '@config-studio/plugin-sdk';
 
 export interface CronJobEntry {
   line: number;

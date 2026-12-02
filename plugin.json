@@ -1,7 +1,7 @@
 {
   "id": "crontab",
   "name": "Crontab Studio",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Человекочитаемый планировщик Cron: конструктор интервалов без заучивания цифр, перевод на русский язык (Humanizer), расчёт 5 запусков, поддержка @reboot/crontab -l (Local/SSH/Agent), линтер и тестовый запуск",
   "author": "Config Studio Team",
   "homepage": "https://github.com/config-studio/config-studio-crontab",
@@ -14,7 +14,8 @@
     "toolbar",
     "contextmenu",
     "terminal.exec",
-    "remote.exec"
+    "remote.exec",
+    "service:fleet-manager"
   ],
   "fileMatches": [
     "crontab",
@@ -43,5 +44,5 @@
       { "id": "lint", "label": "Проверить Crontab" }
     ]
   },
-  "minAppVersion": "2.3.17"
+  "minAppVersion": "2.3.18"
 }

@@ -1,3 +1,4 @@
+import { encodeUtf8Base64, escapeHtml, getCS, type ExecTarget } from '@config-studio/plugin-sdk';
 import {
   CRON_MACROS,
   getNextCronRuns,
@@ -7,34 +8,21 @@ import {
   lintCrontab,
   parseCrontabEntries
 } from '../cron';
-import { executeOnTarget, listExecTargets } from '../exec';
-import { CronWarning, ExecTarget } from '../types';
+import { CronWarning } from '../types';
 
 const PLUGIN_ID = 'crontab';
 let panelOpen = false;
 let selectedTarget: ExecTarget | null = null;
 let testOutput = '';
 
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-function encodeUtf8Base64(text: string): string {
-  if (typeof btoa !== 'function' || typeof TextEncoder === 'undefined') return '';
-  const bytes = new TextEncoder().encode(text);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin);
-}
-
 export async function runCrontabLint(showToast = false): Promise<CronWarning[]> {
-  const cs = (typeof window !== 'undefined' ? (window as any).ConfigStudio : undefined) || (globalThis as any).ConfigStudio;
+  const cs = getCS();
   const editor = cs?.getEditor?.();
   const monaco = cs?.getMonaco?.();
   const model = editor?.getModel?.();
   const file = cs?.getActiveFile?.();
   const filename = file?.path || file?.name || '';
-  if (!editor || !monaco || !model || !isCronFile(filename)) return [];
+  if (!cs || !editor || !monaco || !model || !isCronFile(filename)) return [];
 
   const warnings = lintCrontab(model.getValue(), isSystemCrontabPath(filename));
   monaco.editor.setModelMarkers(
@@ -60,12 +48,13 @@ export async function runCrontabLint(showToast = false): Promise<CronWarning[]> 
 }
 
 export async function loadRemoteCrontab(kind: 'user' | 'etc'): Promise<void> {
-  const cs = (typeof window !== 'undefined' ? (window as any).ConfigStudio : undefined) || (globalThis as any).ConfigStudio;
-  const targets = await listExecTargets(PLUGIN_ID);
+  const cs = getCS();
+  if (!cs) return;
+  const targets = await cs.targets.list(PLUGIN_ID);
   const target = selectedTarget || targets[0];
 
   const cmd = kind === 'user' ? 'crontab -l 2>/dev/null || echo "# Пользовательский crontab пуст"' : 'cat /etc/crontab 2>/dev/null || echo "# /etc/crontab недоступен"';
-  const res = await executeOnTarget(PLUGIN_ID, target, cmd);
+  const res = await cs.targets.exec(PLUGIN_ID, target, cmd);
   const content = res.stdout.endsWith('\n') ? res.stdout : res.stdout + '\n';
   const virtualPath = kind === 'user' ? `cron://${target.hostId || 'local'}/user-crontab` : `cron://${target.hostId || 'local'}/etc/crontab`;
 
@@ -81,7 +70,7 @@ export async function loadRemoteCrontab(kind: 'user' | 'etc'): Promise<void> {
       const saveCmd = kind === 'user'
         ? `printf '%s' '${b64}' | base64 -d | crontab -`
         : `printf '%s' '${b64}' | base64 -d | tee /etc/crontab >/dev/null`;
-      const saveRes = await executeOnTarget(PLUGIN_ID, target, saveCmd);
+      const saveRes = await cs.targets.exec(PLUGIN_ID, target, saveCmd);
       if (saveRes.exitCode === 0) {
         cs.showNotification?.(`Crontab успешно применён на ${target.label}`, 'success');
       } else {
@@ -92,7 +81,8 @@ export async function loadRemoteCrontab(kind: 'user' | 'etc'): Promise<void> {
 }
 
 export async function toggleCrontabSplitPanel(): Promise<void> {
-  const cs = (typeof window !== 'undefined' ? (window as any).ConfigStudio : undefined) || (globalThis as any).ConfigStudio;
+  const cs = getCS();
+  if (!cs) return;
   panelOpen = !panelOpen;
 
   cs.toggleSplitPanel({
@@ -106,8 +96,9 @@ export async function toggleCrontabSplitPanel(): Promise<void> {
 }
 
 async function renderCrontabPanel(container: HTMLElement): Promise<void> {
-  const cs = (typeof window !== 'undefined' ? (window as any).ConfigStudio : undefined) || (globalThis as any).ConfigStudio;
-  const targets = await listExecTargets(PLUGIN_ID);
+  const cs = getCS();
+  if (!cs) return;
+  const targets = await cs.targets.list(PLUGIN_ID);
   if (!selectedTarget) selectedTarget = targets[0];
 
   type BuilderMode = 'every_n_min' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'macro';
@@ -371,19 +362,17 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
                 size: 'xs' as const,
                 onClick: async () => {
                   const message = `Выполнить команду на «${selectedTarget?.label}»?\n\n${j.command}`;
-                  const confirmed = typeof cs.ui?.confirm === 'function'
-                    ? await cs.ui.confirm({
-                        title: 'Тестовый запуск',
-                        message,
-                        confirmText: 'Выполнить',
-                        cancelText: 'Отмена',
-                        variant: 'warning',
-                      })
-                    : window.confirm(message);
+                  const confirmed = await cs.ui.confirm({
+                    title: 'Тестовый запуск',
+                    message,
+                    confirmText: 'Выполнить',
+                    cancelText: 'Отмена',
+                    variant: 'warning',
+                  });
                   if (!confirmed) return;
                   testOutput = `$ ${j.command}\nВыполнение...`;
                   paint();
-                  const res = await executeOnTarget(PLUGIN_ID, selectedTarget!, j.command);
+                  const res = await cs.targets.exec(PLUGIN_ID, selectedTarget!, j.command);
                   testOutput = `$ ${j.command}\nExit: ${res.exitCode} (${res.durationMs || 0} ms)\n${res.stdout}\n${res.stderr}`.trim();
                   paint();
                 },
