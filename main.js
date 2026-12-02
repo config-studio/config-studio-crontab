@@ -572,16 +572,7 @@ var ConfigStudioCustomPlugin = (() => {
       <!-- \u0421\u043F\u0438\u0441\u043E\u043A \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u043D\u043D\u044B\u0445 \u0437\u0430\u0434\u0430\u0447 \u0442\u0435\u043A\u0443\u0449\u0435\u0433\u043E crontab -->
       <div class="space-y-2">
         <div class="font-bold text-[var(--text-primary)]">\u{1F4CB} \u0417\u0430\u0434\u0430\u0447\u0438 \u0432 \u043E\u0442\u043A\u0440\u044B\u0442\u043E\u043C \u0444\u0430\u0439\u043B\u0435 (${jobs.length})</div>
-        ${jobs.length === 0 ? `<div class="p-3 rounded-xl border border-base-border bg-base text-[var(--text-muted)] text-center">\u0417\u0430\u0434\u0430\u0447 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442 \u0438\u043B\u0438 \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0444\u0430\u0439\u043B crontab</div>` : jobs.map((j, idx) => `
-          <div class="cs-cron-card p-3 rounded-xl space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <span class="font-semibold text-emerald-300">\u{1F4AC} ${escapeHtml(j.human)}</span>
-              <button data-run-idx="${idx}" class="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold shrink-0 cursor-pointer">\u25B6 \u0422\u0435\u0441\u0442</button>
-            </div>
-            <div class="font-mono text-[11px] text-[var(--text-primary)] break-all"><span class="text-accent">${escapeHtml(j.schedule)}</span> ${j.user ? `<span class="text-amber-300">${escapeHtml(j.user)}</span> ` : ""}${escapeHtml(j.command)}</div>
-            ${j.nextRuns.length > 0 ? `<div class="text-[10px] text-[var(--text-muted)]">\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0435 5 \u0437\u0430\u043F\u0443\u0441\u043A\u043E\u0432: ${escapeHtml(j.nextRuns.join(" | "))}</div>` : ""}
-          </div>
-        `).join("")}
+        <div id="cr-jobs-list-host"></div>
       </div>
 
       ${testOutput ? `
@@ -684,6 +675,43 @@ var ConfigStudioCustomPlugin = (() => {
         controllers.push(logScroll);
         logScroll.contentEl.innerHTML = `<pre class="p-2.5 font-mono text-[11px] whitespace-pre-wrap">${escapeHtml(testOutput)}</pre>`;
       }
+      const jobsHost = body.querySelector("#cr-jobs-list-host");
+      if (jobsHost) {
+        controllers.push(
+          cs.ui.renderList(jobsHost, {
+            variant: "cards",
+            dense: true,
+            emptyTitle: "\u0417\u0430\u0434\u0430\u0447 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442 \u0438\u043B\u0438 \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0444\u0430\u0439\u043B crontab",
+            items: jobs.map((j, idx) => ({
+              id: `${idx}:${j.schedule}:${j.command}`,
+              title: `\u{1F4AC} ${j.human}`,
+              subtitleHtml: `<span class="font-mono text-[11px] break-all"><span class="text-accent">${escapeHtml(j.schedule)}</span> ${j.user ? `<span class="text-amber-300">${escapeHtml(j.user)}</span> ` : ""}${escapeHtml(j.command)}</span>`,
+              meta: j.nextRuns.length > 0 ? `\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0435 5 \u0437\u0430\u043F\u0443\u0441\u043A\u043E\u0432: ${j.nextRuns.join(" | ")}` : void 0,
+              actions: [
+                {
+                  label: "\u25B6 \u0422\u0435\u0441\u0442",
+                  variant: "secondary",
+                  size: "xs",
+                  onClick: async () => {
+                    if (!window.confirm(`\u0412\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C \u043A\u043E\u043C\u0430\u043D\u0434\u0443 \u043D\u0430 \xAB${selectedTarget?.label}\xBB?
+
+${j.command}`)) return;
+                    testOutput = `$ ${j.command}
+\u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435...`;
+                    paint();
+                    const res = await executeOnTarget(PLUGIN_ID, selectedTarget, j.command);
+                    testOutput = `$ ${j.command}
+Exit: ${res.exitCode} (${res.durationMs || 0} ms)
+${res.stdout}
+${res.stderr}`.trim();
+                    paint();
+                  }
+                }
+              ]
+            }))
+          })
+        );
+      }
       root.querySelector("#cr-load-user")?.addEventListener("click", () => loadRemoteCrontab("user"));
       root.querySelector("#cr-load-etc")?.addEventListener("click", () => loadRemoteCrontab("etc"));
       root.querySelector("#cr-lint-btn")?.addEventListener("click", () => runCrontabLint(true));
@@ -702,24 +730,6 @@ ${lineToAdd}
         else cs.setActiveContent?.(next);
         cs.showNotification?.("\u0417\u0430\u0434\u0430\u0447\u0430 \u0434\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u0430 \u0432 crontab", "success");
         paint();
-      });
-      body.querySelectorAll("[data-run-idx]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const job = jobs[Number(btn.getAttribute("data-run-idx"))];
-          if (!job) return;
-          if (!window.confirm(`\u0412\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C \u043A\u043E\u043C\u0430\u043D\u0434\u0443 \u043D\u0430 \xAB${selectedTarget?.label}\xBB?
-
-${job.command}`)) return;
-          testOutput = `$ ${job.command}
-\u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435...`;
-          paint();
-          const res = await executeOnTarget(PLUGIN_ID, selectedTarget, job.command);
-          testOutput = `$ ${job.command}
-Exit: ${res.exitCode} (${res.durationMs || 0} ms)
-${res.stdout}
-${res.stderr}`.trim();
-          paint();
-        });
       });
     };
     paint();

@@ -262,16 +262,7 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
       <!-- Список разобранных задач текущего crontab -->
       <div class="space-y-2">
         <div class="font-bold text-[var(--text-primary)]">📋 Задачи в открытом файле (${jobs.length})</div>
-        ${jobs.length === 0 ? `<div class="p-3 rounded-xl border border-base-border bg-base text-[var(--text-muted)] text-center">Задач пока нет или откройте файл crontab</div>` : jobs.map((j, idx) => `
-          <div class="cs-cron-card p-3 rounded-xl space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <span class="font-semibold text-emerald-300">💬 ${escapeHtml(j.human)}</span>
-              <button data-run-idx="${idx}" class="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold shrink-0 cursor-pointer">▶ Тест</button>
-            </div>
-            <div class="font-mono text-[11px] text-[var(--text-primary)] break-all"><span class="text-accent">${escapeHtml(j.schedule)}</span> ${j.user ? `<span class="text-amber-300">${escapeHtml(j.user)}</span> ` : ''}${escapeHtml(j.command)}</div>
-            ${j.nextRuns.length > 0 ? `<div class="text-[10px] text-[var(--text-muted)]">Следующие 5 запусков: ${escapeHtml(j.nextRuns.join(' | '))}</div>` : ''}
-          </div>
-        `).join('')}
+        <div id="cr-jobs-list-host"></div>
       </div>
 
       ${testOutput ? `
@@ -366,6 +357,38 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
       logScroll.contentEl.innerHTML = `<pre class="p-2.5 font-mono text-[11px] whitespace-pre-wrap">${escapeHtml(testOutput)}</pre>`;
     }
 
+    const jobsHost = body.querySelector('#cr-jobs-list-host') as HTMLElement | null;
+    if (jobsHost) {
+      controllers.push(
+        cs.ui.renderList(jobsHost, {
+          variant: 'cards',
+          dense: true,
+          emptyTitle: 'Задач пока нет или откройте файл crontab',
+          items: jobs.map((j, idx) => ({
+            id: `${idx}:${j.schedule}:${j.command}`,
+            title: `💬 ${j.human}`,
+            subtitleHtml: `<span class="font-mono text-[11px] break-all"><span class="text-accent">${escapeHtml(j.schedule)}</span> ${j.user ? `<span class="text-amber-300">${escapeHtml(j.user)}</span> ` : ''}${escapeHtml(j.command)}</span>`,
+            meta: j.nextRuns.length > 0 ? `Следующие 5 запусков: ${j.nextRuns.join(' | ')}` : undefined,
+            actions: [
+              {
+                label: '▶ Тест',
+                variant: 'secondary' as const,
+                size: 'xs' as const,
+                onClick: async () => {
+                  if (!window.confirm(`Выполнить команду на «${selectedTarget?.label}»?\n\n${j.command}`)) return;
+                  testOutput = `$ ${j.command}\nВыполнение...`;
+                  paint();
+                  const res = await executeOnTarget(PLUGIN_ID, selectedTarget!, j.command);
+                  testOutput = `$ ${j.command}\nExit: ${res.exitCode} (${res.durationMs || 0} ms)\n${res.stdout}\n${res.stderr}`.trim();
+                  paint();
+                },
+              },
+            ],
+          })),
+        })
+      );
+    }
+
     root.querySelector('#cr-load-user')?.addEventListener('click', () => loadRemoteCrontab('user'));
     root.querySelector('#cr-load-etc')?.addEventListener('click', () => loadRemoteCrontab('etc'));
     root.querySelector('#cr-lint-btn')?.addEventListener('click', () => runCrontabLint(true));
@@ -381,19 +404,6 @@ async function renderCrontabPanel(container: HTMLElement): Promise<void> {
       else cs.setActiveContent?.(next);
       cs.showNotification?.('Задача добавлена в crontab', 'success');
       paint();
-    });
-
-    (body as HTMLElement).querySelectorAll('[data-run-idx]').forEach((btn: Element) => {
-      btn.addEventListener('click', async () => {
-        const job = jobs[Number(btn.getAttribute('data-run-idx'))];
-        if (!job) return;
-        if (!window.confirm(`Выполнить команду на «${selectedTarget?.label}»?\n\n${job.command}`)) return;
-        testOutput = `$ ${job.command}\nВыполнение...`;
-        paint();
-        const res = await executeOnTarget(PLUGIN_ID, selectedTarget!, job.command);
-        testOutput = `$ ${job.command}\nExit: ${res.exitCode} (${res.durationMs || 0} ms)\n${res.stdout}\n${res.stderr}`.trim();
-        paint();
-      });
     });
   };
 
